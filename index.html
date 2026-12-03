@@ -130,7 +130,7 @@
       </div>
     </div>
     <div id="startupStatus" class="state" role="status">Ready when you are. You can also connect Bluetooth and use colors without Spotify.</div>
-    <div id="syncStatus" class="state" role="status">Not syncing</div>
+    <div id="syncStatus" class="state" role="status"></div>
     <div id="alert" role="alert"></div>
   </section>
   <div class="grid">
@@ -472,7 +472,7 @@ function setManualIntent(selected,options){
  tintNowPlaying(rgbFromHex(selected));
  showManualColor(selected,options);localStorage.setItem('albumglow_manual_color',selected);
  $('alert').textContent='';
- $('startupStatus').textContent='Manual color mode. Use Start Album Glow to sync with Spotify again.';
+ $('startupStatus').textContent='';
 }
 function manualColorError(e){
  if(e.name==='AbortError')return;
@@ -1002,7 +1002,7 @@ function stopSync({cancelPendingStartup=true,cancelColorInput=true}={}){
  renderSpotifySyncToggle();
  scheduleNextPoll();
  if(wasSyncing)log('Automatic sync stopped');
- $('syncStatus').textContent='Not syncing';
+ $('syncStatus').textContent='';
 }
 $('spotifyBtn').onclick=spotifyConnect;
 $('logoutSpotifyBtn').onclick=spotifyLogout;
