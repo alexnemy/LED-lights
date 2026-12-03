@@ -450,6 +450,34 @@ test('resume Spotify after a manual color starts a fresh album update without ma
   assert.equal(h.run('manualRequested'),false);assert.equal(h.element('confirmed').checked,false);
 });
 
+test('song-row Spotify sync toggle follows connection, manual mode, and pause/resume', async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  const button=h.element('spotifySyncToggle');
+  assert.equal(button.disabled,true);
+  await h.connect();
+  assert.equal(button.disabled,false);
+  assert.equal(button.textContent,'Resume Spotify sync');
+
+  button.onclick();
+  assert.equal(h.run('syncing'),true);
+  assert.equal(button.textContent,'Pause Spotify sync');
+  button.onclick();
+  assert.equal(h.run('syncing'),false);
+  assert.equal(h.run('syncTimer'),null);
+  assert.equal(h.device.gatt.connected,true);
+  assert.equal(button.textContent,'Resume Spotify sync');
+
+  h.run('startSync()');
+  await h.run('applyManualColor("#FF0000")');
+  assert.equal(button.textContent,'Resume Spotify sync');
+  button.onclick();
+  assert.equal(h.run('syncing'),true);
+  h.element('logoutSpotifyBtn').onclick();
+  assert.equal(button.textContent,'Resume Spotify sync');
+  assert.equal(button.disabled,true);
+});
+
 test('retry exhaustion releases one-click startup rather than leaving its button stuck', async t=>{
   const h=harness(t,{saved:savedSpotify()});
   h.device.gatt.connect=async()=>{throw new DOMException('not available','NetworkError');};
