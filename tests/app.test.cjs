@@ -430,7 +430,8 @@ test('manual mode ignores stale Spotify playback response and prevents LED overr
   let finish;h.context.fetch=()=>new Promise(resolve=>{finish=resolve;});
   const poll=h.run('checkSpotify()');await settle();await h.run('applyManualColor("#0000FF")');
   finish({status:204,ok:true,headers:{get:()=>null}});await poll;
-  assert.equal(h.element('syncStatus').textContent,'Not syncing');
+  assert.equal(h.element('syncStatus').textContent,'');
+  assert.equal(h.element('startupStatus').textContent,'');
   assert.deepEqual(h.writes,[[0x78,0,0,255,0,0xf0,0xee]]);
 });
 
@@ -584,7 +585,7 @@ test('stale JSON decoding cannot mark manual mode as Spotify syncing', async t=>
   const h=harness(t,{saved:savedSpotify()});await h.connect();h.run('syncing=true');
   let finish;h.context.fetch=async()=>({status:200,ok:true,headers:{get:()=>null},json:()=>new Promise(resolve=>{finish=resolve;})});
   const poll=h.run('checkSpotify()');await settle();await h.run('applyManualColor("#00FF00")');finish({});await poll;
-  assert.equal(h.element('syncStatus').textContent,'Not syncing');assert.equal(h.run('syncing'),false);
+  assert.equal(h.element('syncStatus').textContent,'');assert.equal(h.run('syncing'),false);
 });
 
 test('repeated first-time startup clicks cannot race OAuth state and PKCE verifier storage', async t=>{
