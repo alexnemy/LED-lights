@@ -46,7 +46,10 @@
     #nowPlayingBtn{justify-self:start;align-self:end;min-height:44px;margin:var(--control-gap) 0 0}
     input[type="color"]{width:62px;height:44px;padding:3px;cursor:pointer}
     .hex-control{flex:1;min-width:140px}
-    .now>div{min-width:0;overflow-wrap:anywhere}.cover{flex-shrink:0}
+    .now>div{flex:1;min-width:0;overflow-wrap:anywhere}.cover{flex-shrink:0}
+    .song-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+    .song-row .song{flex:1 1 9rem;min-width:0}
+    #spotifySyncToggle{min-height:44px;max-width:100%;margin:0 0 0 auto}
     .state:empty{margin:0}
     #logCopyText{width:100%;min-height:130px;background:#111318;color:#ededf2;border:1px solid #525662;border-radius:9px;padding:10px;font:12px monospace}
     details summary{cursor:pointer;color:#bac2d0}details[open] summary{margin-bottom:12px}
@@ -118,7 +121,10 @@
     <div class="now">
       <img id="cover" class="cover" alt="Currently playing album cover" hidden>
       <div>
-        <div id="song" class="song">No song loaded</div>
+        <div class="song-row">
+          <div id="song" class="song">No song loaded</div>
+          <button id="spotifySyncToggle" type="button" disabled>Resume Spotify sync</button>
+        </div>
         <div id="artist" style="color:#a8aeb9">Play a song on Spotify on either device.</div>
         <a id="albumLink" class="spotify-attribution" target="_blank" rel="noreferrer" hidden><img alt="Open in Spotify" src="https://storage.googleapis.com/pr-newsroom-wp/1/2018/11/Spotify_Logo_RGB_White.png" referrerpolicy="no-referrer"></a>
       </div>
@@ -260,6 +266,11 @@ const ledPowerStorageKey=deviceId=>'albumglow_power_v1:'+deviceId;
 let ledIsOn=true, lastLedRgb=null, lastLedDeviceId=null, ledPowerBusy=false, brightnessTimer=null, brightnessRequested=false;
 const POWER_FRAME=on=>new Uint8Array([0xcc,on?0x23:0x24,0x33]);
 function lightsReady(){return Boolean(device?.gatt?.connected && char)}
+function renderSpotifySyncToggle(){
+ const button=$('spotifySyncToggle');
+ button.textContent=syncing?'Pause Spotify sync':'Resume Spotify sync';
+ button.disabled=!syncing && (!spotifyToken || !lightsReady() || Boolean(startupRequest) || spotifyLoginPending);
+}
 function renderLedControls(){
  const connected=lightsReady();
  $('ledPowerBtn').disabled=ledPowerBusy||!connected;
@@ -267,6 +278,7 @@ function renderLedControls(){
  $('ledPowerBtn').classList.toggle('green',ledIsOn);
  $('ledBrightness').value=String(ledBrightness);
  $('ledBrightnessValue').textContent=ledBrightness+'%';
+ renderSpotifySyncToggle();
 }
 function rememberedLedColor(deviceId){
  try{
@@ -394,6 +406,7 @@ function renderStartup(){
  $('startupBtn').disabled=Boolean(startupRequest)||spotifyLoginPending||$('btBtn').disabled;
  $('startupBtn').textContent=spotifyLoginPending?'Signing in…':startupRequest?'Starting…':'Start Album Glow';
  $('spotifyBtn').disabled=spotifyLoginPending;
+ renderSpotifySyncToggle();
 }
 function cancelStartup(message='Startup cancelled. Your lights can be used manually.'){
  if(!startupRequest)return;
@@ -538,7 +551,12 @@ async function tokenPost(data){
  const response=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(data)});
  const parsed=await response.json();if(!response.ok)throw Error('Spotify token error '+response.status+': '+(parsed.error_description||parsed.error||''));return parsed;
 }
-function setTokens(t){spotifyToken={access:t.access_token,refresh:t.refresh_token||spotifyToken?.refresh,expires:Date.now()+t.expires_in*1000};localStorage.setItem('albumglow_tokens',JSON.stringify(spotifyToken));status('spotify','Connected — token ready')}
+function setTokens(t){
+ spotifyToken={access:t.access_token,refresh:t.refresh_token||spotifyToken?.refresh,expires:Date.now()+t.expires_in*1000};
+ localStorage.setItem('albumglow_tokens',JSON.stringify(spotifyToken));
+ renderSpotifySyncToggle();
+ status('spotify','Connected — token ready');
+}
 async function finishSpotifyRedirect(){
  const qp=new URLSearchParams(location.search);
  if(qp.has('error')){err('Spotify authorization denied: '+qp.get('error'));history.replaceState({},'',REDIRECT);return}
@@ -970,6 +988,7 @@ function startSync(){
  $('startupStatus').textContent='';
  currentAlbum=''; // Resend current album color on every fresh start.
  syncing=true;syncGeneration++;
+ renderSpotifySyncToggle();
  $('alert').textContent='';
  $('syncStatus').textContent='Syncing · checking Spotify…';
  log('Automatic Spotify sync started.');
@@ -980,12 +999,14 @@ function stopSync({cancelPendingStartup=true,cancelColorInput=true}={}){
  if(cancelPendingStartup)cancelStartup();
  const wasSyncing=syncing;
  syncing=false;syncGeneration++;
+ renderSpotifySyncToggle();
  scheduleNextPoll();
  if(wasSyncing)log('Automatic sync stopped');
  $('syncStatus').textContent='Not syncing';
 }
 $('spotifyBtn').onclick=spotifyConnect;
 $('logoutSpotifyBtn').onclick=spotifyLogout;
+$('spotifySyncToggle').onclick=()=>{if(syncing)stopSync();else startSync()};
 enableColorTests(false);
 $('btBtn').onclick=()=>{
  $('settingsAlert').textContent='';
