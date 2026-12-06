@@ -567,6 +567,29 @@ test('manual selections leave white mode intact until Govee colors are resumed',
   assert.equal(h.element('goveeStatus').textContent,'');
 });
 
+test('the Both Lights button powers the LEDs and switches the ceiling light between color and white', async t=>{
+  const h=harness(t);
+  const commands=mockGovee(h,()=>assert.fail('Manual controls must not check Spotify'));
+  await h.run('connectGovee("test-pairing")');
+  await h.connect();
+  h.run('selectLightTarget("both")');
+  const power=h.element('ledPowerBtn');
+  assert.equal(h.element('goveeSyncToggle').hidden,true);
+  assert.equal(power.textContent,'Turn LEDs off / Unsync Ceiling Light');
+  await power.onclick();
+  await settle();
+  assert.equal(h.run('ledIsOn'),false);
+  assert.deepEqual(commands[0],{on:true,mode:'white',value:4000,brightness:100});
+  assert.equal(power.textContent,'Turn LEDs on / Sync Ceiling Light');
+  await power.onclick();
+  await settle();
+  assert.equal(h.run('ledIsOn'),true);
+  assert.equal(commands[1].mode,'color');
+  assert.equal(power.textContent,'Turn LEDs off / Unsync Ceiling Light');
+  h.run('selectLightTarget("govee")');
+  assert.equal(h.element('goveeSyncToggle').hidden,false);
+});
+
 test('white holds Govee out of the shared Spotify sync while Apollo follows songs', async t=>{
   fakeTime(t);
   const h=harness(t,{saved:savedSpotify()});

@@ -324,10 +324,14 @@ function renderSpotifySyncToggle(){
 }
 function renderLedControls(){
  const connected=lightsReady();
+ const both=Boolean(govee) && lightTarget==='both';
+ const active=ledIsOn && (!both || !goveeWhiteHeld());
  $('ledPowerBtn').disabled=ledPowerBusy||!connected;
  const name=govee?'LED Lights':'LEDs';
- $('ledPowerBtn').textContent='Turn '+name+(ledIsOn?' off':' on');
- $('ledPowerBtn').classList.toggle('green',ledIsOn);
+ $('ledPowerBtn').textContent=both
+  ? (active?'Turn LEDs off / Unsync Ceiling Light':'Turn LEDs on / Sync Ceiling Light')
+  : 'Turn '+name+(ledIsOn?' off':' on');
+ $('ledPowerBtn').classList.toggle('green',active);
  $('ledBrightness').value=String(ledBrightness);
  $('ledBrightnessValue').textContent=ledBrightness+'%';
  renderSpotifySyncToggle();
@@ -340,6 +344,7 @@ function renderGoveeControls(){
  $('lightsHeading').textContent=paired && lightTarget==='both'?'Lights':showApollo?'LED lights':'Ceiling Light';
  $('apolloBrightnessLabel').textContent=paired && lightTarget==='both'?'LED Lights brightness':'Brightness';
  $('goveeControls').hidden=!paired || lightTarget==='apollo';
+ $('goveeSyncToggle').hidden=lightTarget==='both';
  $('goveeTemperatureSettings').hidden=!paired;
  $('goveeDisconnect').hidden=!paired;
  $('goveeConnect').disabled=goveePairing || paired;
@@ -1295,7 +1300,14 @@ $('confirmed').onchange=()=>{
 $('testBtn').onclick=()=>testColor(255,0,0);
 $('testGreen').onclick=()=>testColor(0,255,0);
 $('testBlue').onclick=()=>testColor(0,0,255);
-$('ledPowerBtn').onclick=()=>setLedPower(!ledIsOn);
+$('ledPowerBtn').onclick=async()=>{
+ if(!govee || lightTarget!=='both')return setLedPower(!ledIsOn);
+ const on=!ledIsOn || goveeWhiteHeld();
+ if(ledIsOn!==on && !await setLedPower(on))return;
+ if(!govee || lightTarget!=='both')return;
+ if(on && goveeWhiteHeld())resumeGoveeColors();
+ else if(!on)setGoveeWhite();
+};
 $('ledBrightness').oninput=e=>setLedBrightness(e.target.value);
 renderLedControls();
 $('displayCover').onload=()=>{$('displayCover').hidden=!displayArtwork};
