@@ -40,7 +40,9 @@
     .color-controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-top:var(--control-gap)}
     .color-controls input{display:block;min-height:44px}
     .light-controls{display:flex;flex-direction:column}
-    #lightTargets:not([hidden]){margin-bottom:var(--control-gap)}
+    #lightTargets:not([hidden]){display:flex;align-items:center;gap:12px;margin-bottom:16px}
+    #lightTargets label{margin:0}
+    #lightTargets select{width:auto}
     #ledPowerBtn{margin:0}
     #goveeBrightness{padding:0;min-height:38px;accent-color:#77b0ff}
     .light-color{display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:10px}
@@ -135,6 +137,14 @@
     <div id="syncStatus" class="state" role="status"></div>
     <div id="alert" role="alert"></div>
   </section>
+  <div id="lightTargets" hidden>
+    <label for="singleLight">Light</label>
+    <select id="singleLight">
+      <option value="apollo">Apollo</option>
+      <option value="govee">Ceiling light</option>
+      <option value="both">Both</option>
+    </select>
+  </div>
   <div class="grid">
     <section class="panel" aria-labelledby="manualHeading">
       <h2 id="manualHeading">Pick your color</h2>
@@ -158,15 +168,11 @@
     <section class="panel">
       <h2>Lights</h2>
       <div class="light-controls">
-        <div id="lightTargets" hidden>
-          <label for="lightMode">Control lights</label>
-          <select id="lightMode"><option value="one">One at a time</option><option value="both">Both</option></select>
-          <label id="singleLightLabel" for="singleLight">Light</label>
-          <select id="singleLight"><option value="apollo">Apollo</option><option value="govee">Ceiling light</option></select>
-        </div>
         <button id="ledPowerBtn" type="button" disabled>Turn LEDs off</button>
-        <label for="ledBrightness">Apollo brightness <strong id="ledBrightnessValue">100%</strong></label>
-        <input id="ledBrightness" type="range" min="0" max="100" value="100" step="1" style="padding:0;accent-color:#77b0ff">
+        <div id="apolloBrightnessControls">
+          <label for="ledBrightness">Apollo brightness <strong id="ledBrightnessValue">100%</strong></label>
+          <input id="ledBrightness" type="range" min="0" max="100" value="100" step="1" style="padding:0;accent-color:#77b0ff">
+        </div>
         <div class="state" id="ledControlsStatus">Connect Bluetooth to use power controls.</div>
         <div id="goveeControls" hidden>
           <label for="goveeBrightness">Ceiling light brightness <strong id="goveeBrightnessValue"></strong></label>
@@ -321,14 +327,13 @@ function renderLedControls(){
 function renderGoveeControls(){
  const paired=Boolean(govee), held=goveeWhiteHeld();
  $('lightTargets').hidden=!paired;
- $('goveeControls').hidden=!paired;
+ $('apolloBrightnessControls').hidden=!includesApollo();
+ $('goveeControls').hidden=!paired || lightTarget==='apollo';
  $('goveeTemperatureSettings').hidden=!paired;
  $('goveeDisconnect').hidden=!paired;
  $('goveeConnect').disabled=goveePairing || paired;
  $('goveePairingCode').disabled=goveePairing || paired;
- $('lightMode').value=lightTarget==='both'?'both':'one';
- $('singleLight').hidden=$('singleLightLabel').hidden=lightTarget==='both';
- if(lightTarget!=='both')$('singleLight').value=lightTarget;
+ $('singleLight').value=lightTarget;
  $('goveeColor').hidden=!held;
  $('goveeBrightness').value=String(goveeBrightness);
  $('goveeBrightnessValue').textContent=goveeBrightness+'%';
@@ -1283,7 +1288,6 @@ $('goveeConnect').onclick=()=>{
  else $('goveeConnectionStatus').textContent='Enter your Album Glow pairing code.';
 };
 $('goveeDisconnect').onclick=disconnectGovee;
-$('lightMode').onchange=e=>selectLightTarget(e.target.value==='both'?'both':$('singleLight').value || 'apollo');
 $('singleLight').onchange=e=>selectLightTarget(e.target.value);
 $('goveeWhite').onclick=setGoveeWhite;
 $('goveeColor').onclick=resumeGoveeColors;
