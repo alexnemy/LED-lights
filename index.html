@@ -40,8 +40,7 @@
     .color-controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-top:var(--control-gap)}
     .color-controls input{display:block;min-height:44px}
     .light-controls{display:flex;flex-direction:column}
-    #lightTargets:not([hidden]){display:grid;gap:5px;min-width:0}
-    #lightTargets label{margin:0;color:#bac2d0;font-size:12px;font-weight:600}
+    #lightTargets:not([hidden]){display:grid;min-width:0}
     #singleLight{min-height:44px;min-width:0;background:#171b24;border-color:#485165}
     #singleLight:focus-visible{outline:2px solid #8abaff;outline-offset:2px}
     .fixture-controls button{width:100%;min-height:38px;margin:0}
@@ -139,11 +138,10 @@
         <div class="song-actions">
           <button id="spotifySyncToggle" type="button" disabled>Resume Spotify sync</button>
           <div id="lightTargets" hidden>
-            <label for="singleLight">Light</label>
-            <select id="singleLight">
+            <select id="singleLight" aria-label="Light">
               <option value="apollo">LED Lights</option>
               <option value="govee">Ceiling Light</option>
-              <option value="both">Both</option>
+              <option value="both">Both Lights</option>
             </select>
           </div>
         </div>
