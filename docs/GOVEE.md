@@ -19,17 +19,17 @@ strip still connects directly to the browser over Bluetooth.
    | `ALBUM_GLOW_PAIRING_CODE` | A randomly generated secret of at least 24 characters. A password manager can generate and store it. |
 
 4. Redeploy the preview after setting the variables. Open it and enter the
-   **pairing code** under **Settings → Govee H60A1 → Connect Govee**.
+   **pairing code** under **Settings → Ceiling light → Connect ceiling light**.
    The API key stays in Vercel. Album Glow remembers the pairing code for the
    browser tab session.
 
 ## Fixture check before release
 
-- Try a manual color with **One at a time → Govee**, then change Govee
+- Try a manual color with **One at a time → Ceiling light**, then change its
   brightness. Check the main light and backlight on the actual fixture.
-- Choose **Set Govee to white**. Check that the fixture stays on and looks
+- Choose **Set ceiling light to white**. Check that the fixture stays on and looks
   like its regular white mode. If needed, adjust its color temperature in
-  Settings. Test **Resume Govee colors**.
+  Settings. Test **Resume ceiling light colors**.
 - Select **Both** and try a manual color, then select **One at a time → Apollo**
   and verify that only Apollo follows the shared color controls. The
   individual brightness and white controls target the device in their label.

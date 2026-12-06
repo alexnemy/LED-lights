@@ -42,6 +42,7 @@
     .light-controls{display:flex;flex-direction:column}
     #lightTargets:not([hidden]){margin-bottom:var(--control-gap)}
     #ledPowerBtn{margin:0}
+    #goveeBrightness{padding:0;min-height:38px;accent-color:#77b0ff}
     .light-color{display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:10px}
     .light-color .swatch{margin:0}
     #nowPlayingBtn{justify-self:start;align-self:end;min-height:44px;margin:var(--control-gap) 0 0}
@@ -161,17 +162,17 @@
           <label for="lightMode">Control lights</label>
           <select id="lightMode"><option value="one">One at a time</option><option value="both">Both</option></select>
           <label id="singleLightLabel" for="singleLight">Light</label>
-          <select id="singleLight"><option value="apollo">Apollo</option><option value="govee">Govee</option></select>
+          <select id="singleLight"><option value="apollo">Apollo</option><option value="govee">Ceiling light</option></select>
         </div>
         <button id="ledPowerBtn" type="button" disabled>Turn LEDs off</button>
         <label for="ledBrightness">Apollo brightness <strong id="ledBrightnessValue">100%</strong></label>
         <input id="ledBrightness" type="range" min="0" max="100" value="100" step="1" style="padding:0;accent-color:#77b0ff">
         <div class="state" id="ledControlsStatus">Connect Bluetooth to use power controls.</div>
         <div id="goveeControls" hidden>
-          <label for="goveeBrightness">Govee brightness <strong id="goveeBrightnessValue"></strong></label>
+          <label for="goveeBrightness">Ceiling light brightness <strong id="goveeBrightnessValue"></strong></label>
           <input id="goveeBrightness" type="range" min="1" max="100" value="100" step="1">
-          <button id="goveeWhite" type="button">Set Govee to white</button>
-          <button id="goveeColor" type="button" hidden>Resume Govee colors</button>
+          <button id="goveeWhite" type="button">Set ceiling light to white</button>
+          <button id="goveeColor" type="button" hidden>Resume ceiling light colors</button>
           <div id="goveeStatus" class="state" role="status"></div>
         </div>
         <div class="light-color"><span id="swatch" class="swatch" style="background:#525865"></span><span id="colorCode">—</span></div>
@@ -226,14 +227,14 @@
       <div class="state" id="btStatus" role="status">Not connected</div>
     </section>
     <section aria-labelledby="goveeSettingsTitle">
-      <h3 id="goveeSettingsTitle">Govee H60A1</h3>
+      <h3 id="goveeSettingsTitle">Ceiling light</h3>
       <label for="goveePairingCode">Album Glow pairing code</label>
       <input id="goveePairingCode" type="password" autocomplete="off">
-      <button id="goveeConnect" type="button">Connect Govee</button>
-      <button id="goveeDisconnect" type="button" hidden>Disconnect Govee</button>
+      <button id="goveeConnect" type="button">Connect ceiling light</button>
+      <button id="goveeDisconnect" type="button" hidden>Disconnect ceiling light</button>
       <div id="goveeConnectionStatus" class="state" role="status"></div>
       <div id="goveeTemperatureSettings" hidden>
-        <label for="goveeTemperature">Govee white temperature (K)</label>
+        <label for="goveeTemperature">Ceiling light white temperature (K)</label>
         <input id="goveeTemperature" type="number" step="1" inputmode="numeric">
       </div>
     </section>
@@ -342,7 +343,7 @@ async function goveeRequest(code, command){
  });
  const result=await response.json().catch(()=>({}));
  if(!response.ok){
-  const error=Error(result.error || 'Govee is unavailable on this deployment.');
+  const error=Error(result.error || 'Ceiling light control is unavailable on this deployment.');
   if(response.status===429){
    const seconds=Number(response.headers.get('Retry-After'));
    goveeRetryAt=Date.now()+1000*(Number.isFinite(seconds)&&seconds>0?seconds:60);
@@ -360,11 +361,11 @@ async function connectGovee(code){
  if(goveePairing || govee || !code)return;
  const connection=++goveeConnection;
  goveePairing=true;renderGoveeControls();
- $('goveeConnectionStatus').textContent='Checking Govee capabilities…';
+ $('goveeConnectionStatus').textContent='Checking ceiling light capabilities…';
  try{
   const fixture=await goveeRequest(code);
   if(connection!==goveeConnection)return;
-  if(!fixture.brightness || !fixture.temperature)throw Error('Govee did not return the required capabilities.');
+  if(!fixture.brightness || !fixture.temperature)throw Error('The ceiling light did not report the required controls.');
   govee=fixture;goveeCode=code;goveeRetryAt=0;
   goveeBrightness=rangedSetting('albumglow_govee_brightness',100,fixture.brightness);
   goveeTemperature=rangedSetting('albumglow_govee_temperature',4000,fixture.temperature);
@@ -372,7 +373,7 @@ async function connectGovee(code){
    $(id).min=String(range.min);$(id).max=String(range.max);
   }
   sessionStorage.setItem(goveeCodeKey,code);
-  $('goveeConnectionStatus').textContent='Connected to '+fixture.name;
+  $('goveeConnectionStatus').textContent='Ceiling light connected.';
   if(goveeWhiteHeld())$('goveeStatus').textContent='White mode is selected.';
   if(syncing && goveeFollowsColor()){currentAlbum='';scheduleNextPoll(0)}
  }catch(error){
@@ -414,7 +415,7 @@ async function flushGovee(){
    pendingGovee=null;
    if(connection!==goveeConnection || !valid())continue;
    if(Date.now()<goveeRetryAt){
-    $('goveeStatus').textContent='Govee is limiting requests. Try again after the wait.';
+    $('goveeStatus').textContent='Ceiling light control is rate limited. Try again after the wait.';
     continue;
    }
    const command={};
@@ -426,7 +427,7 @@ async function flushGovee(){
     await goveeRequest(goveeCode,command);
     if(connection!==goveeConnection)continue;
     goveeApplied={...goveeApplied,...command};
-    $('goveeStatus').textContent=goveeWhiteHeld()?'Govee white mode selected.':'Govee updated.';
+    $('goveeStatus').textContent=goveeWhiteHeld()?'Ceiling light white mode selected.':'Ceiling light updated.';
    }catch(error){
     if(connection!==goveeConnection)continue;
     goveeApplied=null;
@@ -439,7 +440,7 @@ function queueGoveeColor(rgb,valid){
  if(!goveeFollowsColor())return;
  const value=rgb[0]*65536+rgb[1]*256+rgb[2];
  if(value===0){
-  $('goveeStatus').textContent='Choose a non-black color for the Govee.';
+  $('goveeStatus').textContent='Choose a non-black color for the ceiling light.';
   return;
  }
  lastGoveeColor=value;
@@ -672,7 +673,7 @@ async function sendManualColor(selected,version){
   const valid=()=>!syncing && run===syncGeneration && version===manualColorVersion;
   queueGoveeColor(rgb,valid);
   if(!includesApollo()){
-   $('manualStatus').textContent=goveeFollowsColor()?selected+' selected for Govee.':'Govee is unavailable for color control.';
+   $('manualStatus').textContent=goveeFollowsColor()?selected+' selected for the ceiling light.':'Ceiling light color control is unavailable.';
    return;
   }
   if(!lightsReady()){
@@ -1180,7 +1181,7 @@ async function checkSpotify(){
 function startSync(){
  if(!spotifyToken){err(Error('Connect Spotify first, or use a manual color.'));return}
  if(!selectedLightsReady()){
-  if(!includesApollo())err(Error(goveeWhiteHeld()?'Resume Govee colors first.':'Connect Govee in Settings first.'));
+  if(!includesApollo())err(Error(goveeWhiteHeld()?'Resume ceiling light colors first.':'Connect the ceiling light in Settings first.'));
   else if(!device?.gatt?.connected)err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));
   else err(Error('No writable LED characteristic was found.'));
   return;

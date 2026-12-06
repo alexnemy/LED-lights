@@ -25,13 +25,13 @@ async function goveeFetch(path, apiKey, body) {
     ...(body && {body: JSON.stringify(body)})
   });
   if (response.status === 429) {
-    throw new DeviceError(429, 'Govee is limiting requests. Wait a moment and try again.', response.headers.get('Retry-After'));
+    throw new DeviceError(429, 'Ceiling light control is rate limited. Wait a moment and try again.', response.headers.get('Retry-After'));
   }
-  if (!response.ok) throw new DeviceError(502, 'Govee could not complete the request. Check the fixture in Govee Home.');
+  if (!response.ok) throw new DeviceError(502, 'The ceiling light did not respond. Check the fixture in Govee Home.');
   const result = await response.json();
-  if (result.code === 429) throw new DeviceError(429, 'Govee is limiting requests. Wait a moment and try again.');
+  if (result.code === 429) throw new DeviceError(429, 'Ceiling light control is rate limited. Wait a moment and try again.');
   if (result.code !== 200 || (result.payload?.code !== undefined && result.payload.code !== 200)) {
-    throw new DeviceError(502, 'Govee rejected the request. Check the fixture in Govee Home.');
+    throw new DeviceError(502, 'The ceiling light command was rejected. Check the fixture in Govee Home.');
   }
   return result;
 }
@@ -54,7 +54,7 @@ async function discover(apiKey, deviceId) {
   const brightness = capabilityRange(lookup(brightnessType, 'brightness'), 1, 100);
   const power = lookup(powerType, 'powerSwitch');
   if (!temperature || !brightness || !lookup(colorType, 'colorRgb') || !power?.parameters?.options?.some(option => option.value === 1)) {
-    throw new DeviceError(409, 'The fixture is missing a required Govee color, white, brightness, or power capability.');
+    throw new DeviceError(409, 'The ceiling light is missing a required color, white, brightness, or power control.');
   }
   const info = {name: device.deviceName || 'Govee H60A1', temperature, brightness};
   cachedDevice = {key, expires: Date.now()+300000, info};
@@ -90,7 +90,7 @@ module.exports = async function handler(req, res) {
   }
   const {ALBUM_GLOW_PAIRING_CODE:pairingCode, GOVEE_API_KEY:apiKey, GOVEE_DEVICE_ID:deviceId} = process.env;
   if (!pairingCode || pairingCode.length < 24 || !apiKey || !deviceId) {
-    return res.status(503).json({error:'Govee setup is incomplete on this deployment.'});
+    return res.status(503).json({error:'Ceiling light setup is incomplete on this deployment.'});
   }
   if (!timingSafeEqual(digest(req.headers.authorization || ''), digest('Bearer '+pairingCode))) {
     return res.status(401).json({error:'Check your Album Glow pairing code.'});
@@ -102,7 +102,7 @@ module.exports = async function handler(req, res) {
     const info = await discover(apiKey, deviceId);
     if (req.method === 'GET') return res.status(200).json(info);
     const commands = controlCommands(req.body, info);
-    if (!commands) return res.status(400).json({error:'Unsupported Govee command.'});
+    if (!commands) return res.status(400).json({error:'Unsupported ceiling light command.'});
     for (const capability of commands) {
       await goveeFetch('/device/control', apiKey, {requestId:randomUUID(), payload:{sku, device:deviceId, capability}});
     }
@@ -112,6 +112,6 @@ module.exports = async function handler(req, res) {
       if (error.retryAfter && /^\d+$/.test(error.retryAfter)) res.setHeader('Retry-After', error.retryAfter);
       return res.status(error.status).json({error:error.message});
     }
-    return res.status(502).json({error:'Could not reach Govee. Try again in a moment.'});
+    return res.status(502).json({error:'Could not reach the ceiling light service. Try again in a moment.'});
   }
 };
