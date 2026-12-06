@@ -314,14 +314,13 @@ let goveeBrightness=100, goveeTemperature=4000, lastGoveeColor=null;
 let goveeApplied=null, pendingGovee=null, sendingGovee=false, goveeRetryAt=0;
 function lightsReady(){return Boolean(device?.gatt?.connected && char)}
 function includesApollo(){return !govee || lightTarget!=='govee'}
-function goveeWhiteHeld(){return ['true','spotify-paused'].includes(localStorage.getItem(goveeWhiteKey))}
+function goveeWhiteHeld(){return localStorage.getItem(goveeWhiteKey)==='true'}
 function goveeFollowsColor(){return Boolean(govee && lightTarget!=='apollo' && !goveeWhiteHeld())}
-function canResumeCeilingWithSpotify(){return Boolean(govee && lightTarget!=='apollo' && localStorage.getItem(goveeWhiteKey)==='spotify-paused')}
 function selectedLightsReady(){return (includesApollo() && lightsReady()) || goveeFollowsColor()}
 function renderSpotifySyncToggle(){
  const button=$('spotifySyncToggle');
  button.textContent=syncing?'Pause Spotify sync':'Resume Spotify sync';
- button.disabled=!syncing && (!spotifyToken || (!selectedLightsReady() && !canResumeCeilingWithSpotify()) || Boolean(startupRequest) || spotifyLoginPending);
+ button.disabled=!syncing && (!spotifyToken || !selectedLightsReady() || Boolean(startupRequest) || spotifyLoginPending);
 }
 function renderLedControls(){
  const connected=lightsReady();
@@ -469,9 +468,9 @@ function queueGoveeColor(rgb,valid){
  lastGoveeColor=value;
  queueGovee('color',value,()=>goveeFollowsColor() && valid());
 }
-function setGoveeWhite(reason='true'){
+function setGoveeWhite(){
  if(!govee)return;
- localStorage.setItem(goveeWhiteKey,reason);
+ localStorage.setItem(goveeWhiteKey,'true');
  queueGovee('white',goveeTemperature,goveeWhiteHeld);
  renderGoveeControls();
  if(!selectedLightsReady())scheduleNextPoll(0);
@@ -1250,8 +1249,7 @@ async function checkSpotify(){
 }
 function startSync(){
  if(!spotifyToken){err(Error('Connect Spotify first, or use a manual color.'));return}
- const resumeCeiling=canResumeCeilingWithSpotify();
- if(!selectedLightsReady() && !resumeCeiling){
+ if(!selectedLightsReady()){
   if(!includesApollo())err(Error(goveeWhiteHeld()?'Sync the Ceiling Light first.':'Connect the Ceiling Light in Settings first.'));
   else if(!device?.gatt?.connected)err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));
   else err(Error('No writable LED characteristic was found.'));
@@ -1262,7 +1260,6 @@ function startSync(){
  $('startupStatus').textContent='';
  currentAlbum=''; // Resend current album color on every fresh start.
  syncing=true;syncGeneration++;
- if(resumeCeiling)resumeGoveeColors();
  renderSpotifySyncToggle();
  $('alert').textContent='';
  $('syncStatus').textContent='Syncing · checking Spotify…';
@@ -1281,12 +1278,7 @@ function stopSync({cancelPendingStartup=true,cancelColorInput=true}={}){
 }
 $('spotifyBtn').onclick=spotifyConnect;
 $('logoutSpotifyBtn').onclick=spotifyLogout;
-$('spotifySyncToggle').onclick=()=>{
- if(syncing){
-  if(goveeFollowsColor())setGoveeWhite('spotify-paused');
-  stopSync();
- }else startSync();
-};
+$('spotifySyncToggle').onclick=()=>{if(syncing)stopSync();else startSync()};
 enableColorTests(false);
 $('btBtn').onclick=()=>{
  $('settingsAlert').textContent='';
@@ -1377,7 +1369,7 @@ $('goveeBrightness').onchange=e=>{
  if(!govee)return;
  goveeBrightness=Number(e.target.value);
  localStorage.setItem('albumglow_govee_brightness',String(goveeBrightness));
- if(goveeWhiteHeld())setGoveeWhite(localStorage.getItem(goveeWhiteKey));
+ if(goveeWhiteHeld())setGoveeWhite();
  else if(pendingGovee?.mode && pendingGovee.valid())queueGovee(pendingGovee.mode,pendingGovee.value,pendingGovee.valid);
  else queueGovee();
 };
@@ -1387,7 +1379,7 @@ $('goveeTemperature').onchange=e=>{
  if(Number.isInteger(kelvin) && kelvin>=min && kelvin<=max){
   goveeTemperature=kelvin;
   localStorage.setItem('albumglow_govee_temperature',String(kelvin));
-  if(goveeWhiteHeld())setGoveeWhite(localStorage.getItem(goveeWhiteKey));
+  if(goveeWhiteHeld())setGoveeWhite();
  }
  renderGoveeControls();
 };
