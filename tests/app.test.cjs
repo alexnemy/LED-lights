@@ -149,7 +149,7 @@ test('Spotify PKCE authorization keeps exact production redirect, scope, S256 an
   assert.equal(url.searchParams.get('redirect_uri'),'https://cosmic-snickerdoodle-3a661b.netlify.app/');
   assert.equal(url.searchParams.get('code_challenge_method'),'S256');
   assert.equal(url.searchParams.get('response_type'),'code');
-  assert.equal(url.searchParams.get('scope'),'user-read-currently-playing');
+  assert.equal(url.searchParams.get('scope'),'user-read-currently-playing user-read-playback-state');
   assert.equal(url.searchParams.get('state'),h.context.sessionStorage.getItem('ag_state'));
   assert.ok(h.context.sessionStorage.getItem('ag_verifier').length>=43);
 });
@@ -1061,6 +1061,112 @@ test('Tab returns, reopening Now Playing, and reconnecting LEDs respect the paus
   t.mock.timers.tick(1);
   await settle();
   assert.deepEqual(checks,[0,5000]);
+});
+
+function queueTestTrack(id){
+  return {id,name:id,duration_ms:100000,album:{id,name:id,images:[{url:'https://i.scdn.co/image/'+id}]}};
+}
+
+test('prepares one queued color for both lights and applies it only after the timed playback confirmation',async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  const first=queueTestTrack('first'),next=queueTestTrack('next');
+  const polls=[],covers=[];
+  let queues=0;
+  const commands=mockGovee(h,url=>{
+    if(url.endsWith('/queue')){
+      queues++;
+      return {ok:true,json:async()=>({currently_playing:first,queue:[next]})};
+    }
+    assert.match(url,/currently-playing$/);
+    const now=Date.now();
+    polls.push(now);
+    return {ok:true,status:200,json:async()=>({
+      item:now<6500?first:next,progress_ms:now<6500?93500+now:0,is_playing:true
+    })};
+  });
+  h.context.sampleCover=url=>{covers.push(url);return url};
+  await h.run('connectGovee("test-pairing")');
+  await h.connect();
+  h.run(`spotifyToken.scope="user-read-playback-state";
+    selectLightTarget("both");coverLoad=async url=>sampleCover(url);
+    extractColor=art=>art.endsWith("/next")?[0,255,0]:[255,0,0];startSync()`);
+  for(const step of [0,2000,2000,2499]){
+    t.mock.timers.tick(step);
+    await settle();
+  }
+  assert.deepEqual(polls,[0,2000,4000]);
+  assert.equal(queues,1);
+  assert.equal(covers.filter(url=>url.endsWith('/next')).length,1);
+  assert.equal(h.writes.length,1);
+  assert.equal(commands.length,1);
+
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(polls,[0,2000,4000,6500]);
+  assert.deepEqual(h.writes.at(-1),[0x78,0,255,0,0,0xf0,0xee]);
+  assert.deepEqual(commands[1],{mode:'color',value:0x00ff00});
+  assert.equal(covers.filter(url=>url.endsWith('/next')).length,1);
+});
+
+test('pause and seek reschedule the transition and an unexpected skip uses the actual artwork',async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  await h.connect();
+  const first=queueTestTrack('first'),next=queueTestTrack('next'),skip=queueTestTrack('skip');
+  let playback={item:first,progress_ms:97800,is_playing:true};
+  let queues=0,checks=0;
+  h.context.fetch=async url=>{
+    if(url.endsWith('/queue')){
+      queues++;
+      return {ok:true,json:async()=>({currently_playing:first,queue:[next]})};
+    }
+    checks++;
+    return {ok:true,status:200,json:async()=>playback};
+  };
+  h.run(`spotifyToken.scope="user-read-playback-state";coverLoad=async url=>url;
+    extractColor=art=>art.endsWith("/skip")?[0,0,255]:art.endsWith("/next")?[0,255,0]:[255,0,0];startSync()`);
+  t.mock.timers.tick(0);await settle();
+  playback={item:first,progress_ms:10000,is_playing:false};
+  t.mock.timers.tick(2200);await settle();
+  t.mock.timers.tick(4999);await settle();
+  assert.equal(checks,2);
+  assert.equal(h.writes.length,1);
+  playback={item:first,progress_ms:20000,is_playing:true};
+  t.mock.timers.tick(1);await settle();
+  playback={item:skip,progress_ms:0,is_playing:true};
+  t.mock.timers.tick(2000);await settle();
+  assert.equal(queues,1);
+  assert.equal(checks,4);
+  assert.deepEqual(h.writes.at(-1),[0x78,0,0,255,0,0xf0,0xee]);
+});
+
+test('queue preloading skips old permissions and shares Spotify cooldowns with playback',async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  await h.connect();
+  let queues=0,checks=0;
+  h.context.fetch=async url=>{
+    if(url.endsWith('/queue')){
+      queues++;
+      return {ok:false,status:429,headers:{get:()=> '7'}};
+    }
+    checks++;
+    return {ok:true,status:200,json:async()=>({item:queueTestTrack('first'),progress_ms:95000,is_playing:true})};
+  };
+  h.run('coverLoad=async()=>({});extractColor=()=>[255,0,0];startSync()');
+  t.mock.timers.tick(0);await settle();
+  assert.equal(queues,0);
+  assert.equal(h.writes.length,1);
+  h.run('spotifyToken.scope="user-read-playback-state"');
+  t.mock.timers.tick(2000);await settle();
+  assert.equal(queues,1);
+  assert.match(h.element('syncStatus').textContent,/Waiting 7s/);
+  t.mock.timers.tick(7499);await settle();
+  assert.equal(checks,2);
+  t.mock.timers.tick(1);await settle();
+  assert.equal(checks,3);
+  assert.equal(queues,1);
 });
 
 test('Bluetooth controls in Settings can connect and disconnect without Spotify', async t=>{
