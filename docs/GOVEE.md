@@ -28,9 +28,9 @@ strip still connects directly to the browser over Bluetooth.
 - Choose **Ceiling light** in the **Light** dropdown below the current song.
   Try a manual color, then change its
   brightness. Check the main light and backlight on the actual fixture.
-- Choose **Set ceiling light to white**. Check that the fixture stays on and looks
+- Choose **Unsync ceiling light**. Check that the fixture stays on and looks
   like its regular white mode. If needed, adjust its color temperature in
-  Settings. Test **Resume ceiling light colors**.
+  Settings. Test **Sync ceiling light** to restore color control.
 - Select **Both** and try a manual color, then select **Apollo**
   and verify that only Apollo follows the shared color controls. The
   individual brightness and white controls target the device in their label.

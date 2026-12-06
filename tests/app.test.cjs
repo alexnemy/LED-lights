@@ -509,18 +509,22 @@ test('manual colors support Apollo, Govee or both and send only changed Govee se
   assert.equal(h.element('lightTargets').hidden,false);
   assert.equal(h.element('apolloBrightnessControls').hidden,false);
   assert.equal(h.element('goveeControls').hidden,true);
+  assert.equal(h.element('apolloBrightnessLabel').textContent,'Brightness');
   await h.run('applyManualColor("#ff0000")');
   assert.equal(h.writes.length,1);
   assert.deepEqual(commands,[]);
   h.element('singleLight').onchange({target:{value:'both'}});
   assert.equal(h.element('apolloBrightnessControls').hidden,false);
   assert.equal(h.element('goveeControls').hidden,false);
+  assert.equal(h.element('apolloBrightnessLabel').textContent,'Apollo brightness');
   await h.run('applyManualColor("#00ff00")');
   await settle();
   assert.equal(h.writes.length,2);
   assert.deepEqual(commands,[{on:true,mode:'color',value:0x00ff00,brightness:100}]);
   h.element('singleLight').onchange({target:{value:'govee'}});
   assert.equal(h.element('apolloBrightnessControls').hidden,true);
+  assert.equal(h.element('ledPowerBtn').hidden,true);
+  assert.equal(h.element('ledControlsStatus').hidden,true);
   assert.equal(h.element('goveeControls').hidden,false);
   await h.run('applyManualColor("#0000ff")');
   await h.run('applyManualColor("#0000ff")');
@@ -548,13 +552,18 @@ test('manual selections leave white mode intact until Govee colors are resumed',
   const commands=mockGovee(h,()=>assert.fail('Manual colors must not check Spotify'));
   await h.run('connectGovee("test-pairing");');
   h.run('selectLightTarget("govee")');
-  h.element('goveeWhite').onclick();
+  const toggle=h.element('goveeSyncToggle');
+  assert.equal(toggle.textContent,'Unsync ceiling light');
+  toggle.onclick();
+  assert.equal(toggle.textContent,'Sync ceiling light');
   await settle();
   await h.run('applyManualColor("#0000ff")');
   assert.equal(commands.length,1);
-  h.element('goveeColor').onclick();
+  h.element('goveeSyncToggle').onclick();
   await settle();
   assert.deepEqual(commands[1],{on:true,mode:'color',value:0x0000ff});
+  assert.equal(toggle.textContent,'Unsync ceiling light');
+  assert.equal(h.element('goveeStatus').textContent,'');
 });
 
 test('white holds Govee out of the shared Spotify sync while Apollo follows songs', async t=>{
@@ -576,7 +585,7 @@ test('white holds Govee out of the shared Spotify sync while Apollo follows song
   assert.equal(checks,1);
   assert.equal(h.writes.length,1);
   assert.deepEqual(commands[0],{on:true,mode:'color',value:0xff0000,brightness:100});
-  h.element('goveeWhite').onclick();
+  h.element('goveeSyncToggle').onclick();
   await settle();
   assert.deepEqual(commands[1],{on:true,mode:'white',value:4000});
   assert.equal(h.run('goveeWhiteHeld()'),true);
@@ -588,7 +597,7 @@ test('white holds Govee out of the shared Spotify sync while Apollo follows song
   assert.equal(checks,2);
   assert.equal(h.writes.length,2);
   assert.equal(commands.length,2);
-  h.element('goveeColor').onclick();
+  h.element('goveeSyncToggle').onclick();
   t.mock.timers.tick(2000);
   await settle();
   assert.equal(checks,3);
