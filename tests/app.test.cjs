@@ -572,6 +572,11 @@ test('the Both Lights button powers the LEDs and switches the ceiling light betw
   const commands=mockGovee(h,()=>assert.fail('Manual controls must not check Spotify'));
   await h.run('connectGovee("test-pairing")');
   await h.connect();
+  h.run('selectLightTarget("govee")');
+  await h.run('applyManualColor("#FF0000")');
+  await settle();
+  h.run('selectLightTarget("apollo")');
+  await h.run('applyManualColor("#0000FF")');
   h.run('selectLightTarget("both")');
   const power=h.element('ledPowerBtn');
   assert.equal(h.element('goveeSyncToggle').hidden,true);
@@ -579,12 +584,12 @@ test('the Both Lights button powers the LEDs and switches the ceiling light betw
   await power.onclick();
   await settle();
   assert.equal(h.run('ledIsOn'),false);
-  assert.deepEqual(commands[0],{on:true,mode:'white',value:4000,brightness:100});
+  assert.deepEqual(commands[1],{on:true,mode:'white',value:4000});
   assert.equal(power.textContent,'Turn LEDs on / Sync Ceiling Light');
   await power.onclick();
   await settle();
   assert.equal(h.run('ledIsOn'),true);
-  assert.equal(commands[1].mode,'color');
+  assert.deepEqual(commands[2],{on:true,mode:'color',value:0x0000ff});
   assert.equal(power.textContent,'Turn LEDs off / Unsync Ceiling Light');
   h.run('selectLightTarget("govee")');
   assert.equal(h.element('goveeSyncToggle').hidden,false);
