@@ -21,7 +21,7 @@ async function goveeFetch(path, apiKey, body) {
   const response = await fetch(baseUrl + path, {
     method: body ? 'POST' : 'GET',
     headers: {'Govee-API-Key': apiKey, 'Content-Type': 'application/json'},
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(body ? 5000 : 15000),
     ...(body && {body: JSON.stringify(body)})
   });
   if (response.status === 429) {
