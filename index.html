@@ -636,7 +636,7 @@ function completeStartup(){
   startupRequest=null;
   renderStartup();
   $('startupStatus').textContent='';
-  startSync();
+  startSync({resumeCeiling:true});
  })();
  return request.completion;
 }
@@ -652,7 +652,7 @@ async function startAlbumGlow(){
   return;
  }
  if(!includesApollo()){
-  startSync();
+  startSync({resumeCeiling:true});
   return;
  }
  const request={deviceId:null};startupRequest=request;renderStartup();
@@ -1247,15 +1247,19 @@ async function checkSpotify(){
   log('SPOTIFY: check failed');err(e);
  }finally{polling=false}
 }
-function startSync(){
+function startSync({resumeCeiling=false}={}){
  if(!spotifyToken){err(Error('Connect Spotify first, or use a manual color.'));return}
- if(!selectedLightsReady()){
+ const restoreCeiling=resumeCeiling && govee && lightTarget!=='apollo' && goveeWhiteHeld();
+ if(!selectedLightsReady() && !restoreCeiling){
   if(!includesApollo())err(Error(goveeWhiteHeld()?'Sync the Ceiling Light first.':'Connect the Ceiling Light in Settings first.'));
   else if(!device?.gatt?.connected)err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));
   else err(Error('No writable LED characteristic was found.'));
   return;
  }
- if(syncing)return;
+ if(syncing){
+  if(restoreCeiling)resumeGoveeColors();
+  return;
+ }
  cancelStartup();cancelLiveColorInput();manualRequested=false;
  $('startupStatus').textContent='';
  currentAlbum=''; // Resend current album color on every fresh start.
@@ -1264,7 +1268,8 @@ function startSync(){
  $('alert').textContent='';
  $('syncStatus').textContent='Syncing · checking Spotify…';
  log('Automatic Spotify sync started.');
- scheduleNextPoll(0);
+ if(restoreCeiling)resumeGoveeColors();
+ else scheduleNextPoll(0);
 }
 function stopSync({cancelPendingStartup=true,cancelColorInput=true}={}){
  if(cancelColorInput)cancelLiveColorInput();

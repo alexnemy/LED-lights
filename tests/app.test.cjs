@@ -668,12 +668,17 @@ test('Govee-only Spotify sync needs no Bluetooth and Govee errors leave Apollo u
   });
   await h.run('connectGovee("test-pairing");');
   h.run('selectLightTarget("govee"); coverLoad=async()=>({}); extractColor=()=>[255,0,0]');
+  h.run('setGoveeWhite()');
+  await settle();
+  assert.equal(commands[0].mode,'white');
   await h.run('startAlbumGlow()');
   t.mock.timers.tick(0);
   await settle();
   assert.equal(checks,1);
   assert.equal(h.chooserCalls.length,0);
-  assert.equal(commands.length,1);
+  assert.equal(h.run('goveeWhiteHeld()'),false);
+  assert.equal(commands.length,2);
+  assert.equal(commands[1].mode,'color');
   await h.connect();
   h.run('selectLightTarget("both")');
   h.context.fetch=async()=>({ok:false,status:502,json:async()=>({error:'Fixture unavailable'})});
