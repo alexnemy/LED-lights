@@ -475,14 +475,16 @@ function setGoveeWhite(){
  renderGoveeControls();
  if(!selectedLightsReady())scheduleNextPoll(0);
 }
-function resumeGoveeColors(){
+function resumeGoveeColors(ledColor){
  if(!govee)return;
  localStorage.removeItem(goveeWhiteKey);
  $('goveeStatus').textContent='';
  renderGoveeControls();
  if(!goveeFollowsColor())return;
  const run=syncGeneration;
+ if(ledColor)queueGoveeColor(ledColor,()=>run===syncGeneration);
  if(syncing){currentAlbum='';scheduleNextPoll(0)}
+ else if(ledColor)return;
  else if(manualRequested || !lastGoveeColor)queueGoveeColor(rgbFromHex(manualColor),()=>run===syncGeneration);
  else queueGovee('color',lastGoveeColor,()=>goveeFollowsColor() && run===syncGeneration);
 }
@@ -1305,8 +1307,8 @@ $('ledPowerBtn').onclick=async()=>{
  const on=!ledIsOn || goveeWhiteHeld();
  if(ledIsOn!==on && !await setLedPower(on))return;
  if(!govee || lightTarget!=='both')return;
- if(on && goveeWhiteHeld())resumeGoveeColors();
- else if(!on)setGoveeWhite();
+ if(on)resumeGoveeColors(lastLedDeviceId===device?.id ? lastLedRgb : null);
+ else setGoveeWhite();
 };
 $('ledBrightness').oninput=e=>setLedBrightness(e.target.value);
 renderLedControls();
