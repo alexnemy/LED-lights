@@ -40,10 +40,10 @@
     .color-controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-top:var(--control-gap)}
     .color-controls input{display:block;min-height:44px}
     .light-controls{display:flex;flex-direction:column}
-    #lightTargets:not([hidden]){display:flex;align-items:center;gap:8px;max-width:100%}
-    #lightTargets label{margin:0}
-    #lightTargets select{width:auto;min-width:0;max-width:100%}
-    @media(max-width:360px){#lightTargets:not([hidden]){flex-direction:column;align-items:flex-end;gap:4px}}
+    #lightTargets:not([hidden]){display:grid;gap:5px;min-width:0}
+    #lightTargets label{margin:0;color:#bac2d0;font-size:12px;font-weight:600}
+    #singleLight{min-height:44px;min-width:0;background:#171b24;border-color:#485165}
+    #singleLight:focus-visible{outline:2px solid #8abaff;outline-offset:2px}
     .fixture-controls button{width:100%;min-height:38px;margin:0}
     .fixture-controls input[type="range"]{display:block;height:38px;padding:0;accent-color:#77b0ff}
     .fixture-controls:not([hidden]) + .fixture-controls:not([hidden]){margin-top:var(--control-gap)}
@@ -58,8 +58,8 @@
     .now>div{flex:1;min-width:0;overflow-wrap:anywhere}.cover{flex-shrink:0}
     .song-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
     .song-details{flex:1 1 9rem;min-width:0}
-    .song-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-left:auto;max-width:100%}
-    #spotifySyncToggle{min-height:44px;max-width:100%;margin:0}
+    .song-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-left:auto;max-width:100%}
+    #spotifySyncToggle{width:100%;min-height:44px;max-width:100%;margin:0}
     .state:empty{margin:0}
     #logCopyText{width:100%;min-height:130px;background:#111318;color:#ededf2;border:1px solid #525662;border-radius:9px;padding:10px;font:12px monospace}
     details summary{cursor:pointer;color:#bac2d0}details[open] summary{margin-bottom:12px}
