@@ -156,10 +156,23 @@
     <section class="panel">
       <h2>Lights</h2>
       <div class="light-controls">
+        <div id="lightTargets" hidden>
+          <label for="lightMode">Control lights</label>
+          <select id="lightMode"><option value="one">One at a time</option><option value="both">Both</option></select>
+          <label id="singleLightLabel" for="singleLight">Light</label>
+          <select id="singleLight"><option value="apollo">Apollo</option><option value="govee">Govee</option></select>
+        </div>
         <button id="ledPowerBtn" type="button" disabled>Turn LEDs off</button>
-        <label for="ledBrightness">Brightness <strong id="ledBrightnessValue">100%</strong></label>
+        <label for="ledBrightness">Apollo brightness <strong id="ledBrightnessValue">100%</strong></label>
         <input id="ledBrightness" type="range" min="0" max="100" value="100" step="1" style="padding:0;accent-color:#77b0ff">
         <div class="state" id="ledControlsStatus">Connect Bluetooth to use power controls.</div>
+        <div id="goveeControls" hidden>
+          <label for="goveeBrightness">Govee brightness <strong id="goveeBrightnessValue"></strong></label>
+          <input id="goveeBrightness" type="range" min="1" max="100" value="100" step="1">
+          <button id="goveeWhite" type="button">Set Govee to white</button>
+          <button id="goveeColor" type="button" hidden>Resume Govee colors</button>
+          <div id="goveeStatus" class="state" role="status"></div>
+        </div>
         <div class="light-color"><span id="swatch" class="swatch" style="background:#525865"></span><span id="colorCode">—</span></div>
       </div>
       <button id="nowPlayingBtn" type="button" aria-haspopup="dialog">Open Now Playing</button>
@@ -210,6 +223,18 @@
       <button id="btBtn" class="primary" type="button">Connect Bluetooth</button>
       <button id="btDisconnectBtn" type="button">Disconnect lights</button>
       <div class="state" id="btStatus" role="status">Not connected</div>
+    </section>
+    <section aria-labelledby="goveeSettingsTitle">
+      <h3 id="goveeSettingsTitle">Govee H60A1</h3>
+      <label for="goveePairingCode">Album Glow pairing code</label>
+      <input id="goveePairingCode" type="password" autocomplete="off">
+      <button id="goveeConnect" type="button">Connect Govee</button>
+      <button id="goveeDisconnect" type="button" hidden>Disconnect Govee</button>
+      <div id="goveeConnectionStatus" class="state" role="status"></div>
+      <div id="goveeTemperatureSettings" hidden>
+        <label for="goveeTemperature">Govee white temperature (K)</label>
+        <input id="goveeTemperature" type="number" step="1" inputmode="numeric">
+      </div>
     </section>
     <details>
       <summary>Advanced Bluetooth &amp; optional color tests</summary>
@@ -265,20 +290,177 @@ const ledPowerByDevice=new Map();
 const ledPowerStorageKey=deviceId=>'albumglow_power_v1:'+deviceId;
 let ledIsOn=true, lastLedRgb=null, lastLedDeviceId=null, ledPowerBusy=false, brightnessTimer=null, brightnessRequested=false;
 const POWER_FRAME=on=>new Uint8Array([0xcc,on?0x23:0x24,0x33]);
+const goveeCodeKey='albumglow_govee_pairing';
+const goveeWhiteKey='albumglow_govee_white';
+let govee=null, goveeCode='', goveeConnection=0, goveePairing=false;
+let lightTarget=['both','govee'].includes(localStorage.getItem('albumglow_light_target')) ? localStorage.getItem('albumglow_light_target') : 'apollo';
+let goveeBrightness=100, goveeTemperature=4000, lastGoveeColor=null;
+let goveeApplied=null, pendingGovee=null, sendingGovee=false, goveeRetryAt=0;
 function lightsReady(){return Boolean(device?.gatt?.connected && char)}
+function includesApollo(){return !govee || lightTarget!=='govee'}
+function goveeWhiteHeld(){return localStorage.getItem(goveeWhiteKey)==='true'}
+function goveeFollowsColor(){return Boolean(govee && lightTarget!=='apollo' && !goveeWhiteHeld())}
+function selectedLightsReady(){return (includesApollo() && lightsReady()) || goveeFollowsColor()}
 function renderSpotifySyncToggle(){
  const button=$('spotifySyncToggle');
  button.textContent=syncing?'Pause Spotify sync':'Resume Spotify sync';
- button.disabled=!syncing && (!spotifyToken || !lightsReady() || Boolean(startupRequest) || spotifyLoginPending);
+ button.disabled=!syncing && (!spotifyToken || !selectedLightsReady() || Boolean(startupRequest) || spotifyLoginPending);
 }
 function renderLedControls(){
  const connected=lightsReady();
  $('ledPowerBtn').disabled=ledPowerBusy||!connected;
- $('ledPowerBtn').textContent=ledIsOn?'Turn LEDs off':'Turn LEDs on';
+ const name=govee?'Apollo LEDs':'LEDs';
+ $('ledPowerBtn').textContent='Turn '+name+(ledIsOn?' off':' on');
  $('ledPowerBtn').classList.toggle('green',ledIsOn);
  $('ledBrightness').value=String(ledBrightness);
  $('ledBrightnessValue').textContent=ledBrightness+'%';
  renderSpotifySyncToggle();
+}
+function renderGoveeControls(){
+ const paired=Boolean(govee), held=goveeWhiteHeld();
+ $('lightTargets').hidden=!paired;
+ $('goveeControls').hidden=!paired;
+ $('goveeTemperatureSettings').hidden=!paired;
+ $('goveeDisconnect').hidden=!paired;
+ $('goveeConnect').disabled=goveePairing || paired;
+ $('goveePairingCode').disabled=goveePairing || paired;
+ $('lightMode').value=lightTarget==='both'?'both':'one';
+ $('singleLight').hidden=$('singleLightLabel').hidden=lightTarget==='both';
+ if(lightTarget!=='both')$('singleLight').value=lightTarget;
+ $('goveeColor').hidden=!held;
+ $('goveeBrightness').value=String(goveeBrightness);
+ $('goveeBrightnessValue').textContent=goveeBrightness+'%';
+ $('goveeTemperature').value=String(goveeTemperature);
+ renderLedControls();
+}
+async function goveeRequest(code, command){
+ const response=await fetch('/api/govee',{
+  headers:{Authorization:'Bearer '+code,...(command && {'Content-Type':'application/json'})},
+  cache:'no-store',
+  ...(command && {method:'POST',body:JSON.stringify(command)})
+ });
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok){
+  const error=Error(result.error || 'Govee is unavailable on this deployment.');
+  if(response.status===429){
+   const seconds=Number(response.headers.get('Retry-After'));
+   goveeRetryAt=Date.now()+1000*(Number.isFinite(seconds)&&seconds>0?seconds:60);
+  }
+  throw error;
+ }
+ return result;
+}
+function rangedSetting(key, fallback, {min,max}){
+ const saved=localStorage.getItem(key);
+ const value=saved===null ? fallback : Number(saved);
+ return Math.max(min,Math.min(max,Number.isInteger(value)?value:fallback));
+}
+async function connectGovee(code){
+ if(goveePairing || govee || !code)return;
+ const connection=++goveeConnection;
+ goveePairing=true;renderGoveeControls();
+ $('goveeConnectionStatus').textContent='Checking Govee capabilities…';
+ try{
+  const fixture=await goveeRequest(code);
+  if(connection!==goveeConnection)return;
+  if(!fixture.brightness || !fixture.temperature)throw Error('Govee did not return the required capabilities.');
+  govee=fixture;goveeCode=code;goveeRetryAt=0;
+  goveeBrightness=rangedSetting('albumglow_govee_brightness',100,fixture.brightness);
+  goveeTemperature=rangedSetting('albumglow_govee_temperature',4000,fixture.temperature);
+  for(const [id,range] of [['goveeBrightness',fixture.brightness],['goveeTemperature',fixture.temperature]]){
+   $(id).min=String(range.min);$(id).max=String(range.max);
+  }
+  sessionStorage.setItem(goveeCodeKey,code);
+  $('goveeConnectionStatus').textContent='Connected to '+fixture.name;
+  if(goveeWhiteHeld())$('goveeStatus').textContent='White mode is selected.';
+  if(syncing && goveeFollowsColor()){currentAlbum='';scheduleNextPoll(0)}
+ }catch(error){
+  if(connection===goveeConnection) $('goveeConnectionStatus').textContent=error.message;
+ }finally{
+  if(connection===goveeConnection){goveePairing=false;renderGoveeControls()}
+ }
+}
+function disconnectGovee(){
+ const wasGoveeOnly=lightTarget==='govee';
+ goveeConnection++;govee=null;goveeCode='';pendingGovee=null;goveeApplied=null;
+ sessionStorage.removeItem(goveeCodeKey);
+ $('goveeConnectionStatus').textContent='Disconnected from Album Glow.';
+ if(syncing && (wasGoveeOnly || !lightsReady()))stopSync();
+ renderGoveeControls();
+}
+function selectLightTarget(target){
+ if(!govee || !['apollo','both','govee'].includes(target) || target===lightTarget)return;
+ lightTarget=target;localStorage.setItem('albumglow_light_target',target);
+ syncGeneration++;currentAlbum='';cancelLiveColorInput();manualRequested=false;
+ renderGoveeControls();
+ if(syncing){
+  if(selectedLightsReady())scheduleNextPoll(0);
+  else stopSync();
+ }
+}
+// Serialize writes from this page and keep only the most recent queued change.
+function queueGovee(mode,value,valid=()=>true){
+ if(!govee)return;
+ pendingGovee={mode,value,brightness:goveeBrightness,valid,connection:goveeConnection};
+ void flushGovee();
+}
+async function flushGovee(){
+ if(sendingGovee)return;
+ sendingGovee=true;
+ try{
+  while(pendingGovee){
+   const {mode,value,brightness,valid,connection}=pendingGovee;
+   pendingGovee=null;
+   if(connection!==goveeConnection || !valid())continue;
+   if(Date.now()<goveeRetryAt){
+    $('goveeStatus').textContent='Govee is limiting requests. Try again after the wait.';
+    continue;
+   }
+   const command={};
+   if(!goveeApplied || (mode && mode!==goveeApplied.mode))command.on=true;
+   if(mode && (mode!==goveeApplied?.mode || value!==goveeApplied.value))Object.assign(command,{mode,value});
+   if(brightness!==goveeApplied?.brightness)command.brightness=brightness;
+   if(!Object.keys(command).length)continue;
+   try{
+    await goveeRequest(goveeCode,command);
+    if(connection!==goveeConnection)continue;
+    goveeApplied={...goveeApplied,...command};
+    $('goveeStatus').textContent=goveeWhiteHeld()?'Govee white mode selected.':'Govee updated.';
+   }catch(error){
+    if(connection!==goveeConnection)continue;
+    goveeApplied=null;
+    $('goveeStatus').textContent=error.message;
+   }
+  }
+ }finally{sendingGovee=false}
+}
+function queueGoveeColor(rgb,valid){
+ if(!goveeFollowsColor())return;
+ const value=rgb[0]*65536+rgb[1]*256+rgb[2];
+ if(value===0){
+  $('goveeStatus').textContent='Choose a non-black color for the Govee.';
+  return;
+ }
+ lastGoveeColor=value;
+ queueGovee('color',value,()=>goveeFollowsColor() && valid());
+}
+function setGoveeWhite(){
+ if(!govee)return;
+ localStorage.setItem(goveeWhiteKey,'true');
+ queueGovee('white',goveeTemperature,goveeWhiteHeld);
+ renderGoveeControls();
+ if(!selectedLightsReady())scheduleNextPoll(0);
+}
+function resumeGoveeColors(){
+ if(!govee)return;
+ localStorage.removeItem(goveeWhiteKey);
+ $('goveeStatus').textContent='';
+ renderGoveeControls();
+ if(!goveeFollowsColor())return;
+ const run=syncGeneration;
+ if(syncing){currentAlbum='';scheduleNextPoll(0)}
+ else if(manualRequested || !lastGoveeColor)queueGoveeColor(rgbFromHex(manualColor),()=>run===syncGeneration);
+ else queueGovee('color',lastGoveeColor,()=>goveeFollowsColor() && run===syncGeneration);
 }
 function rememberedLedColor(deviceId){
  try{
@@ -443,6 +625,10 @@ async function startAlbumGlow(){
   if(!await spotifyConnect())sessionStorage.removeItem('ag_start_after_login');
   return;
  }
+ if(!includesApollo()){
+  startSync();
+  return;
+ }
  const request={deviceId:null};startupRequest=request;renderStartup();
  $('startupStatus').textContent='Connecting your lights…';
  if(lightsReady()){request.deviceId=device.id;return completeStartup()}
@@ -481,12 +667,18 @@ function manualColorError(e){
 async function sendManualColor(selected,version){
  try{
   const rgb=rgbFromHex(selected);
+  const run=syncGeneration;
+  const valid=()=>!syncing && run===syncGeneration && version===manualColorVersion;
+  queueGoveeColor(rgb,valid);
+  if(!includesApollo()){
+   $('manualStatus').textContent=goveeFollowsColor()?selected+' selected for Govee.':'Govee is unavailable for color control.';
+   return;
+  }
   if(!lightsReady()){
    lastLedRgb=rgb;lastLedDeviceId=device?.id||null;
    $('manualStatus').textContent=selected+' saved — connect Bluetooth to apply it.';return;
   }
-  const run=syncGeneration;
-  await sendLedRgb(...rgb,{valid:()=>!syncing&&run===syncGeneration&&version===manualColorVersion});
+  await sendLedRgb(...rgb,{valid:()=>includesApollo() && valid()});
   if(run!==syncGeneration||version!==manualColorVersion)return;
   $('manualStatus').textContent=ledPowerBusy?selected+' selected — waiting for power control.':
    !ledIsOn?selected+' saved for when LEDs are turned on.':selected+' sent · brightness '+ledBrightness+'%';
@@ -599,7 +791,7 @@ const bluetooth=new AlbumGlowBluetooth({
   brightnessTimer=null;
   $('characteristic').replaceChildren();
   enableColorTests(false);
-  if(syncing)$('syncStatus').textContent='Sync paused — waiting for Bluetooth';
+  if(syncing && !goveeFollowsColor())$('syncStatus').textContent='Sync paused — waiting for Bluetooth';
  },
  onUnconfirmed:()=>{$('confirmed').checked=false;stopSync({cancelPendingStartup:false})},
  onReady:({device:connected,entries,index})=>{
@@ -624,7 +816,7 @@ const bluetooth=new AlbumGlowBluetooth({
   $('alert').textContent='';
   if(startupRequest){completeStartup()}
   else if(syncing)scheduleNextPoll(0);
-  else if(manualRequested){
+  else if(manualRequested && includesApollo()){
    const rgb=rgbFromHex(manualColor),run=syncGeneration;
    sendLedRgb(...rgb,{valid:()=>!syncing && run===syncGeneration}).then(()=>{
     if(run===syncGeneration)$('manualStatus').textContent=ledIsOn?manualColor+' sent · brightness '+ledBrightness+'%':manualColor+' saved for when LEDs are turned on.';
@@ -710,7 +902,9 @@ async function testColor(r,g,b){
 }
 function btDisconnect(){
  selectionGeneration++;
- stopSync();$('confirmed').checked=false;
+ if(goveeFollowsColor())cancelStartup();
+ else stopSync();
+ $('confirmed').checked=false;
  bluetooth.disconnect();
  device=null;char=null;
  enableColorTests(false);
@@ -887,17 +1081,20 @@ async function updateSong(payload,run=syncGeneration){
  log('Album '+album.name+' → original '+hex(color)+' → LEDs '+hex(ledColor));
  // Album color is computed before recording album ID; a failed BLE write can be retried.
  if(syncing){
-  const target=char;
-  if(!target || !device?.gatt.connected)return;
-  await sendLedRgb(...ledColor,{valid:()=>syncing && run===syncGeneration});
-  if(target!==char || run!==syncGeneration)return;
+  const valid=()=>syncing && run===syncGeneration;
+  queueGoveeColor(ledColor,valid);
+  if(includesApollo() && lightsReady()){
+   const target=char;
+   await sendLedRgb(...ledColor,{valid});
+   if(target!==char || run!==syncGeneration)return;
+  }else if(!goveeFollowsColor())return;
  }
  currentAlbum=album.id;
 }
 // A one-shot timer starts a new check only after the previous check finishes.
 // This avoids a queue of overlapping Spotify requests on slower connections.
 function shouldPollSpotify(){
- return syncing || ($('nowPlayingView').open && Boolean(spotifyToken));
+ return (syncing && (includesApollo() || goveeFollowsColor())) || ($('nowPlayingView').open && Boolean(spotifyToken));
 }
 function scheduleNextPoll(delay){
  clearTimeout(syncTimer);
@@ -919,7 +1116,7 @@ function scheduleNextPoll(delay){
  }, Math.ceil(wait));
 }
 async function checkSpotify(){
- if(polling || (syncing && !char && !$('nowPlayingView').open))return;
+ if(polling || (syncing && !selectedLightsReady() && !$('nowPlayingView').open))return;
  if(Date.now()<rateLimitUntil){
   const secs=Math.ceil((rateLimitUntil-Date.now())/1000);
   $('syncStatus').textContent='Spotify rate-limit cooldown: '+secs+'s remaining';
@@ -969,9 +1166,9 @@ async function checkSpotify(){
    return;
   }
   const before=currentAlbum;
-  if(!syncing || lightsReady())await updateSong(data,run);
+ if(!syncing || selectedLightsReady())await updateSong(data,run);
   if(run!==syncGeneration)return;
-  if(before!==currentAlbum && currentAlbum)log('New album detected and LED color updated.');
+ if(before!==currentAlbum && currentAlbum)log('New album color selected.');
   $('syncStatus').textContent='';
  }catch(e){
   if(e.name==='AbortError' || run!==syncGeneration)return;
@@ -981,8 +1178,12 @@ async function checkSpotify(){
 }
 function startSync(){
  if(!spotifyToken){err(Error('Connect Spotify first, or use a manual color.'));return}
- if(!device?.gatt?.connected){err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));return}
- if(!char){err(Error('No writable LED characteristic was found.'));return}
+ if(!selectedLightsReady()){
+  if(!includesApollo())err(Error(goveeWhiteHeld()?'Resume Govee colors first.':'Connect Govee in Settings first.'));
+  else if(!device?.gatt?.connected)err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));
+  else err(Error('No writable LED characteristic was found.'));
+  return;
+ }
  if(syncing)return;
  cancelStartup();cancelLiveColorInput();manualRequested=false;
  $('startupStatus').textContent='';
@@ -1015,7 +1216,11 @@ $('btBtn').onclick=()=>{
 $('changeDeviceBtn').onclick=()=>{ $('settingsDialog').close();return pickBluetooth({forceChooser:true}) };
 $('startupBtn').onclick=startAlbumGlow;
 $('btDisconnectBtn').onclick=btDisconnect;
-globalThis.addEventListener('pagehide',btDisconnect);
+globalThis.addEventListener('pagehide',()=>{
+ if(goveeFollowsColor())stopSync();
+ btDisconnect();
+ pendingGovee=null;
+});
 $('characteristic').onchange=()=>{
  try{cancelStartup();char=bluetooth.select(Number($('characteristic').value));renderLedControls()}catch(e){err(e)}
 };
@@ -1069,6 +1274,36 @@ if(spotifyToken)status('spotify','Saved Spotify session found');
 $('settingsBtn').onclick=()=>openSettings();
 $('closeSettingsBtn').onclick=()=>$('settingsDialog').close();
 $('saveSettingsBtn').onclick=saveSettings;
+$('goveeConnect').onclick=()=>{
+ const input=$('goveePairingCode'),code=input.value.trim();
+ input.value='';
+ if(code)void connectGovee(code);
+ else $('goveeConnectionStatus').textContent='Enter your Album Glow pairing code.';
+};
+$('goveeDisconnect').onclick=disconnectGovee;
+$('lightMode').onchange=e=>selectLightTarget(e.target.value==='both'?'both':$('singleLight').value || 'apollo');
+$('singleLight').onchange=e=>selectLightTarget(e.target.value);
+$('goveeWhite').onclick=setGoveeWhite;
+$('goveeColor').onclick=resumeGoveeColors;
+$('goveeBrightness').oninput=e=>{$('goveeBrightnessValue').textContent=e.target.value+'%'};
+$('goveeBrightness').onchange=e=>{
+ if(!govee)return;
+ goveeBrightness=Number(e.target.value);
+ localStorage.setItem('albumglow_govee_brightness',String(goveeBrightness));
+ if(goveeWhiteHeld())setGoveeWhite();
+ else if(pendingGovee?.mode && pendingGovee.valid())queueGovee(pendingGovee.mode,pendingGovee.value,pendingGovee.valid);
+ else queueGovee();
+};
+$('goveeTemperature').onchange=e=>{
+ if(!govee)return;
+ const kelvin=Number(e.target.value),{min,max}=govee.temperature;
+ if(Number.isInteger(kelvin) && kelvin>=min && kelvin<=max){
+  goveeTemperature=kelvin;
+  localStorage.setItem('albumglow_govee_temperature',String(kelvin));
+  if(goveeWhiteHeld())setGoveeWhite();
+ }
+ renderGoveeControls();
+};
 $('customService').value=localStorage.getItem('albumglow_custom_service')||'';
 $('manualPicker').oninput=e=>queueManualColor(e.target.value);
 $('manualPicker').onchange=e=>queueManualColor(e.target.value,{finish:true});
@@ -1079,6 +1314,9 @@ $('copyLogBtn').onclick=copyConnectionLog;
 for(const button of document.querySelectorAll('[data-color]'))button.onclick=()=>applyManualColor(button.dataset.color);
 try{manualColor=normalizeHex(manualColor)}catch{manualColor='#FF0000'}
 showManualColor(manualColor);renderStartup();
+renderGoveeControls();
+const savedGoveeCode=sessionStorage.getItem(goveeCodeKey);
+if(savedGoveeCode)void connectGovee(savedGoveeCode);
 loadGrantedDevices();
 renderNowPlaying();
 finishSpotifyRedirect();
