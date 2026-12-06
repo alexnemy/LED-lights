@@ -44,6 +44,7 @@
     #lightTargets label{margin:0}
     #lightTargets select{width:auto}
     #ledPowerBtn{margin:0}
+    #goveeSyncToggle{width:100%;margin:4px 0 0}
     #goveeBrightness{padding:0;min-height:38px;accent-color:#77b0ff}
     .light-color{display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:10px}
     .light-color .swatch{margin:0}
@@ -170,15 +171,14 @@
       <div class="light-controls">
         <button id="ledPowerBtn" type="button" disabled>Turn LEDs off</button>
         <div id="apolloBrightnessControls">
-          <label for="ledBrightness">Apollo brightness <strong id="ledBrightnessValue">100%</strong></label>
+          <label for="ledBrightness"><span id="apolloBrightnessLabel">Brightness</span> <strong id="ledBrightnessValue">100%</strong></label>
           <input id="ledBrightness" type="range" min="0" max="100" value="100" step="1" style="padding:0;accent-color:#77b0ff">
         </div>
         <div class="state" id="ledControlsStatus">Connect Bluetooth to use power controls.</div>
         <div id="goveeControls" hidden>
+          <button id="goveeSyncToggle" class="green" type="button">Unsync ceiling light</button>
           <label for="goveeBrightness">Ceiling light brightness <strong id="goveeBrightnessValue"></strong></label>
           <input id="goveeBrightness" type="range" min="1" max="100" value="100" step="1">
-          <button id="goveeWhite" type="button">Set ceiling light to white</button>
-          <button id="goveeColor" type="button" hidden>Resume ceiling light colors</button>
           <div id="goveeStatus" class="state" role="status"></div>
         </div>
         <div class="light-color"><span id="swatch" class="swatch" style="background:#525865"></span><span id="colorCode">—</span></div>
@@ -326,15 +326,18 @@ function renderLedControls(){
 }
 function renderGoveeControls(){
  const paired=Boolean(govee), held=goveeWhiteHeld();
+ const showApollo=includesApollo();
  $('lightTargets').hidden=!paired;
- $('apolloBrightnessControls').hidden=!includesApollo();
+ $('ledPowerBtn').hidden=$('ledControlsStatus').hidden=$('apolloBrightnessControls').hidden=!showApollo;
+ $('apolloBrightnessLabel').textContent=paired && lightTarget==='both'?'Apollo brightness':'Brightness';
  $('goveeControls').hidden=!paired || lightTarget==='apollo';
  $('goveeTemperatureSettings').hidden=!paired;
  $('goveeDisconnect').hidden=!paired;
  $('goveeConnect').disabled=goveePairing || paired;
  $('goveePairingCode').disabled=goveePairing || paired;
  $('singleLight').value=lightTarget;
- $('goveeColor').hidden=!held;
+ $('goveeSyncToggle').textContent=held?'Sync ceiling light':'Unsync ceiling light';
+ $('goveeSyncToggle').classList.toggle('green',!held);
  $('goveeBrightness').value=String(goveeBrightness);
  $('goveeBrightnessValue').textContent=goveeBrightness+'%';
  $('goveeTemperature').value=String(goveeTemperature);
@@ -432,7 +435,7 @@ async function flushGovee(){
     await goveeRequest(goveeCode,command);
     if(connection!==goveeConnection)continue;
     goveeApplied={...goveeApplied,...command};
-    $('goveeStatus').textContent=goveeWhiteHeld()?'Ceiling light white mode selected.':'Ceiling light updated.';
+    $('goveeStatus').textContent=goveeWhiteHeld()?'Ceiling light white mode selected.':'';
    }catch(error){
     if(connection!==goveeConnection)continue;
     goveeApplied=null;
@@ -1186,7 +1189,7 @@ async function checkSpotify(){
 function startSync(){
  if(!spotifyToken){err(Error('Connect Spotify first, or use a manual color.'));return}
  if(!selectedLightsReady()){
-  if(!includesApollo())err(Error(goveeWhiteHeld()?'Resume ceiling light colors first.':'Connect the ceiling light in Settings first.'));
+  if(!includesApollo())err(Error(goveeWhiteHeld()?'Sync the ceiling light first.':'Connect the ceiling light in Settings first.'));
   else if(!device?.gatt?.connected)err(Error('Connect Bluetooth in Settings, or use Start Album Glow.'));
   else err(Error('No writable LED characteristic was found.'));
   return;
@@ -1289,8 +1292,10 @@ $('goveeConnect').onclick=()=>{
 };
 $('goveeDisconnect').onclick=disconnectGovee;
 $('singleLight').onchange=e=>selectLightTarget(e.target.value);
-$('goveeWhite').onclick=setGoveeWhite;
-$('goveeColor').onclick=resumeGoveeColors;
+$('goveeSyncToggle').onclick=()=>{
+ if(goveeWhiteHeld())resumeGoveeColors();
+ else setGoveeWhite();
+};
 $('goveeBrightness').oninput=e=>{$('goveeBrightnessValue').textContent=e.target.value+'%'};
 $('goveeBrightness').onchange=e=>{
  if(!govee)return;
