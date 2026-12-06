@@ -595,6 +595,24 @@ test('the Both Lights button powers the LEDs and switches the ceiling light betw
   assert.equal(h.element('goveeSyncToggle').hidden,false);
 });
 
+test('pausing Spotify sync sets the selected ceiling light to white and can resume it without Bluetooth', async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  const commands=mockGovee(h,()=>({ok:true,status:204}));
+  await h.run('connectGovee("test-pairing")');
+  h.run('selectLightTarget("govee");startSync()');
+  const toggle=h.element('spotifySyncToggle');
+  toggle.onclick();
+  await settle();
+  assert.deepEqual(commands,[{on:true,mode:'white',value:4000,brightness:100}]);
+  assert.equal(h.run('syncing'),false);
+  assert.equal(h.run('goveeWhiteHeld()'),true);
+  assert.equal(toggle.disabled,false);
+  toggle.onclick();
+  assert.equal(h.run('syncing'),true);
+  assert.equal(h.run('goveeWhiteHeld()'),false);
+});
+
 test('white holds Govee out of the shared Spotify sync while Apollo follows songs', async t=>{
   fakeTime(t);
   const h=harness(t,{saved:savedSpotify()});
