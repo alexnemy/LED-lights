@@ -488,6 +488,132 @@ test('retry exhaustion releases one-click startup rather than leaving its button
   assert.equal(h.run('syncing'),false);assert.match(h.element('startupStatus').textContent,/Automatic retries stopped/);
 });
 
+function mockGovee(h, spotify){
+  const commands=[];
+  h.context.fetch=async(url,options)=>{
+    if(url!=='/api/govee')return spotify(url);
+    if(options.method==='POST'){
+      commands.push(JSON.parse(options.body));
+      return {ok:true,json:async()=>({ok:true})};
+    }
+    return {ok:true,json:async()=>({name:'Ceiling',brightness:{min:1,max:100},temperature:{min:2700,max:6500}})};
+  };
+  return commands;
+}
+
+test('manual colors support Apollo, Govee or both and send only changed Govee settings', async t=>{
+  const h=harness(t);
+  await h.connect();
+  const commands=mockGovee(h,()=>assert.fail('Manual colors must not check Spotify'));
+  await h.run('connectGovee("test-pairing")');
+  await h.run('applyManualColor("#ff0000")');
+  assert.equal(h.writes.length,1);
+  assert.deepEqual(commands,[]);
+  h.run('selectLightTarget("both")');
+  await h.run('applyManualColor("#00ff00")');
+  await settle();
+  assert.equal(h.writes.length,2);
+  assert.deepEqual(commands,[{on:true,mode:'color',value:0x00ff00,brightness:100}]);
+  h.run('selectLightTarget("govee")');
+  await h.run('applyManualColor("#0000ff")');
+  await h.run('applyManualColor("#0000ff")');
+  await settle();
+  assert.equal(h.writes.length,2);
+  assert.deepEqual(commands[1],{mode:'color',value:0x0000ff});
+  assert.equal(commands.length,2);
+  await h.run('applyManualColor("#000000")');
+  assert.equal(commands.length,2);
+  assert.match(h.element('goveeStatus').textContent,/non-black/);
+  h.element('goveeBrightness').onchange({target:{value:'5'}});
+  await settle();
+  assert.deepEqual(commands[2],{brightness:5});
+  h.element('goveeDisconnect').onclick();
+  await h.run('applyManualColor("#ff0000")');
+  assert.equal(h.writes.length,3);
+  assert.equal(commands.length,3);
+});
+
+test('manual selections leave white mode intact until Govee colors are resumed', async t=>{
+  const h=harness(t);
+  const commands=mockGovee(h,()=>assert.fail('Manual colors must not check Spotify'));
+  await h.run('connectGovee("test-pairing");');
+  h.run('selectLightTarget("govee")');
+  h.element('goveeWhite').onclick();
+  await settle();
+  await h.run('applyManualColor("#0000ff")');
+  assert.equal(commands.length,1);
+  h.element('goveeColor').onclick();
+  await settle();
+  assert.deepEqual(commands[1],{on:true,mode:'color',value:0x0000ff});
+});
+
+test('white holds Govee out of the shared Spotify sync while Apollo follows songs', async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  let checks=0, album='first';
+  const commands=mockGovee(h,url=>{
+    assert.match(url,/currently-playing$/);
+    checks++;
+    return {ok:true,status:200,json:async()=>({
+      is_playing:true,item:{name:album,album:{id:album,name:album,images:[{url:'https://i.scdn.co/image/example'}]}}
+    })};
+  });
+  await h.run('connectGovee("test-pairing")');
+  await h.connect();
+  h.run('selectLightTarget("both"); coverLoad=async()=>({}); extractColor=()=>[255,0,0]; startSync()');
+  t.mock.timers.tick(0);
+  await settle();
+  assert.equal(checks,1);
+  assert.equal(h.writes.length,1);
+  assert.deepEqual(commands[0],{on:true,mode:'color',value:0xff0000,brightness:100});
+  h.element('goveeWhite').onclick();
+  await settle();
+  assert.deepEqual(commands[1],{on:true,mode:'white',value:4000});
+  assert.equal(h.run('goveeWhiteHeld()'),true);
+
+  album='second';
+  h.run('extractColor=()=>[0,255,0]');
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(checks,2);
+  assert.equal(h.writes.length,2);
+  assert.equal(commands.length,2);
+  h.element('goveeColor').onclick();
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(checks,3);
+  assert.deepEqual(commands[2],{on:true,mode:'color',value:0x00ff00});
+  assert.equal(h.run('goveeWhiteHeld()'),false);
+});
+
+test('Govee-only Spotify sync needs no Bluetooth and Govee errors leave Apollo usable', async t=>{
+  fakeTime(t);
+  const h=harness(t,{saved:savedSpotify()});
+  let checks=0;
+  const commands=mockGovee(h,url=>{
+    assert.match(url,/currently-playing$/);
+    checks++;
+    return {ok:true,status:200,json:async()=>({
+      is_playing:true,item:{album:{id:'album',images:[{url:'https://i.scdn.co/image/example'}]}}
+    })};
+  });
+  await h.run('connectGovee("test-pairing");');
+  h.run('selectLightTarget("govee"); coverLoad=async()=>({}); extractColor=()=>[255,0,0]');
+  await h.run('startAlbumGlow()');
+  t.mock.timers.tick(0);
+  await settle();
+  assert.equal(checks,1);
+  assert.equal(h.chooserCalls.length,0);
+  assert.equal(commands.length,1);
+  await h.connect();
+  h.run('selectLightTarget("both")');
+  h.context.fetch=async()=>({ok:false,status:502,json:async()=>({error:'Fixture unavailable'})});
+  await h.run('applyManualColor("#00ff00")');
+  await settle();
+  assert.match(h.element('goveeStatus').textContent,/Fixture unavailable/);
+  assert.deepEqual(h.writes.at(-1),[0x78,0,255,0,0,0xf0,0xee]);
+});
+
 test('Choose different lights bypasses the stored grant and requests fresh permission', async t=>{
   const h=harness(t,{saved:{albumglow_device:'mock'},getDevices:device=>Promise.resolve([device])});
   await settle();await h.connect();assert.equal(h.chooserCalls.length,0);
