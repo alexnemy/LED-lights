@@ -393,7 +393,7 @@ async function enableCeilingLocal(){
   $('ceilingLocalStatus').textContent='Could not connect to the Chromebook helper. Check that it is running and Chrome allows local network access.';
  }finally{button.disabled=false}
 }
-async function goveeRequest(code, command){
+async function goveeRequest(code, command, valid=()=>true){
  if(command && ceilingLocalKey && Date.now()>=ceilingLocalRetryAt){
   try{
    await ceilingLocalRequest(ceilingLocalKey,command);
@@ -404,6 +404,7 @@ async function goveeRequest(code, command){
    $('ceilingLocalStatus').textContent='Local helper unavailable. Using cloud control.';
   }
  }
+ if(command && !valid())return false;
  if(command && Date.now()<goveeRetryAt)throw Error('Ceiling Light control is rate limited. Try again after the wait.');
  const response=await fetch('/api/govee',{
   headers:{Authorization:'Bearer '+code,...(command && {'Content-Type':'application/json'})},
@@ -489,7 +490,8 @@ async function flushGovee(){
    if(brightness!==goveeApplied?.brightness)command.brightness=brightness;
    if(!Object.keys(command).length)continue;
    try{
-    await goveeRequest(goveeCode,command);
+    const sent=await goveeRequest(goveeCode,command,()=>connection===goveeConnection && valid());
+    if(sent===false)continue;
     if(connection!==goveeConnection)continue;
     goveeApplied={...goveeApplied,...command};
     $('goveeStatus').textContent=goveeWhiteHeld()?'Ceiling Light white mode selected.':'';
