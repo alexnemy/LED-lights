@@ -1,5 +1,34 @@
 # Govee H60A1 setup
 
+## Optional Chromebook Wi-Fi control
+
+After pairing the fixture through Settings, Album Glow can send color changes
+through the Chromebook instead of a Govee cloud round trip. Enable LAN Control
+in Govee Home first. The Chromebook's Linux environment must be running on the
+same home network as the fixture.
+
+1. Save `scripts/ceiling-local.py` on the Chromebook. Generate a random helper
+   key in a private Linux file and start the helper with the light's local IP.
+
+   ```sh
+   umask 077
+   python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > ceiling-local.key
+   python3 ceiling-local.py YOUR_CEILING_LIGHT_IP ceiling-local.key
+   ```
+
+2. Read the key in a separate Terminal window with `cat ceiling-local.key`.
+   In production Album Glow, open **Settings → Ceiling Light → Local Wi-Fi
+   control**, enter that key, and click **Enable local control**. If Chrome
+   asks, allow Album Glow to access the local network.
+3. Try a manual color. The helper reports when it sent the command. Check
+   the light itself to confirm it received it.
+
+Album Glow prefers local commands while the helper is available and uses the
+existing cloud pairing if it cannot reach the helper. After Chromebook Linux
+stops, rerun the helper start command with the same key. If the router gives the
+light a new address, restart the helper with that address. **Use cloud only**
+in Settings removes the saved helper key from that browser.
+
 Album Glow uses the official Govee API for one H60A1 on Wi-Fi. The LED Lights
 strip still connects directly to the browser over Bluetooth.
 
