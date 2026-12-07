@@ -501,6 +501,39 @@ function mockGovee(h, spotify){
   return commands;
 }
 
+test('local ceiling control uses its own key and falls back to the cloud when unavailable', async t=>{
+  const h=harness(t);
+  h.context.AbortSignal=AbortSignal;
+  const calls=[];
+  const localKey='local-test-key'.repeat(3);
+  let localOnline=true;
+  h.context.fetch=async(url,options)=>{
+    calls.push([url,options.headers.Authorization]);
+    if(url.startsWith('http://127.0.0.1')){
+      if(!localOnline)throw new TypeError('Failed to fetch');
+      return {ok:true,json:async()=>({ok:true})};
+    }
+    return {ok:true,json:async()=>({name:'Ceiling',brightness:{min:1,max:100},temperature:{min:2700,max:6500}})};
+  };
+  await h.run('connectGovee("cloud-pairing")');
+  h.element('ceilingLocalKey').value=localKey;
+  await h.element('ceilingLocalConnect').onclick();
+  assert.equal(h.context.localStorage.getItem('albumglow_ceiling_local_key'),localKey);
+  h.run('selectLightTarget("govee")');
+  await h.run('applyManualColor("#0000FF")');
+  await settle();
+  localOnline=false;
+  await h.run('applyManualColor("#FF0000")');
+  await settle();
+  assert.deepEqual(calls,[
+    ['/api/govee','Bearer cloud-pairing'],
+    ...Array.from({length:3},()=>['http://127.0.0.1:18741/ceiling-light','Bearer '+localKey]),
+    ['/api/govee','Bearer cloud-pairing']
+  ]);
+  h.element('ceilingLocalDisable').onclick();
+  assert.equal(h.context.localStorage.getItem('albumglow_ceiling_local_key'),null);
+});
+
 test('manual colors support Apollo, Govee or both and send only changed Govee settings', async t=>{
   const h=harness(t);
   await h.connect();

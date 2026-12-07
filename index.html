@@ -244,6 +244,14 @@
       <button id="goveeConnect" type="button">Connect Ceiling Light</button>
       <button id="goveeDisconnect" type="button" hidden>Disconnect Ceiling Light</button>
       <div id="goveeConnectionStatus" class="state" role="status"></div>
+      <details>
+        <summary>Local Wi-Fi control</summary>
+        <label for="ceilingLocalKey">Chromebook helper key</label>
+        <input id="ceilingLocalKey" type="password" autocomplete="off" spellcheck="false">
+        <button id="ceilingLocalConnect" type="button">Enable local control</button>
+        <button id="ceilingLocalDisable" type="button" hidden>Use cloud only</button>
+        <div id="ceilingLocalStatus" class="state" role="status"></div>
+      </details>
       <div id="goveeTemperatureSettings" hidden>
         <label for="goveeTemperature">Ceiling Light white temperature (K)</label>
         <input id="goveeTemperature" type="number" step="1" inputmode="numeric">
@@ -307,6 +315,10 @@ const ledPowerStorageKey=deviceId=>'albumglow_power_v1:'+deviceId;
 let ledIsOn=true, lastLedRgb=null, lastLedDeviceId=null, ledPowerBusy=false, brightnessTimer=null, brightnessRequested=false;
 const POWER_FRAME=on=>new Uint8Array([0xcc,on?0x23:0x24,0x33]);
 const goveeCodeKey='albumglow_govee_pairing';
+const ceilingLocalStorageKey='albumglow_ceiling_local_key';
+const ceilingLocalUrl='http://127.0.0.1:18741/ceiling-light';
+let ceilingLocalKey=localStorage.getItem(ceilingLocalStorageKey)||'';
+let ceilingLocalRetryAt=0;
 const goveeWhiteKey='albumglow_govee_white';
 let govee=null, goveeCode='', goveeConnection=0, goveePairing=false;
 let lightTarget=['both','govee'].includes(localStorage.getItem('albumglow_light_target')) ? localStorage.getItem('albumglow_light_target') : 'apollo';
@@ -357,7 +369,42 @@ function renderGoveeControls(){
  $('goveeTemperature').value=String(goveeTemperature);
  renderLedControls();
 }
+async function ceilingLocalRequest(key,command){
+ const response=await fetch(ceilingLocalUrl,{
+  headers:{Authorization:'Bearer '+key,...(command && {'Content-Type':'application/json'})},
+  cache:'no-store',redirect:'error',signal:AbortSignal.timeout(command ? 1500 : 30000),
+  ...(command && {method:'POST',body:JSON.stringify(command)})
+ });
+ if(!response.ok || !(await response.json()).ok)throw Error('The Chromebook helper did not accept the request.');
+}
+async function enableCeilingLocal(){
+ const input=$('ceilingLocalKey'),key=input.value.trim();
+ input.value='';
+ if(key.length<32){$('ceilingLocalStatus').textContent='Enter the key from your Chromebook helper.';return}
+ const button=$('ceilingLocalConnect');
+ button.disabled=true;
+ try{
+  await ceilingLocalRequest(key);
+  ceilingLocalKey=key;ceilingLocalRetryAt=0;
+  localStorage.setItem(ceilingLocalStorageKey,key);
+  $('ceilingLocalDisable').hidden=false;
+  $('ceilingLocalStatus').textContent='Local Wi-Fi control enabled.';
+ }catch{
+  $('ceilingLocalStatus').textContent='Could not connect to the Chromebook helper. Check that it is running and Chrome allows local network access.';
+ }finally{button.disabled=false}
+}
 async function goveeRequest(code, command){
+ if(command && ceilingLocalKey && Date.now()>=ceilingLocalRetryAt){
+  try{
+   await ceilingLocalRequest(ceilingLocalKey,command);
+   $('ceilingLocalStatus').textContent='Local Wi-Fi active.';
+   return;
+  }catch{
+   ceilingLocalRetryAt=Date.now()+10000;
+   $('ceilingLocalStatus').textContent='Local helper unavailable. Using cloud control.';
+  }
+ }
+ if(command && Date.now()<goveeRetryAt)throw Error('Ceiling Light control is rate limited. Try again after the wait.');
  const response=await fetch('/api/govee',{
   headers:{Authorization:'Bearer '+code,...(command && {'Content-Type':'application/json'})},
   cache:'no-store',
@@ -436,10 +483,6 @@ async function flushGovee(){
    const {mode,value,brightness,valid,connection}=pendingGovee;
    pendingGovee=null;
    if(connection!==goveeConnection || !valid())continue;
-   if(Date.now()<goveeRetryAt){
-    $('goveeStatus').textContent='Ceiling Light control is rate limited. Try again after the wait.';
-    continue;
-   }
    const command={};
    if(!goveeApplied || (mode && mode!==goveeApplied.mode))command.on=true;
    if(mode && (mode!==goveeApplied?.mode || value!==goveeApplied.value))Object.assign(command,{mode,value});
@@ -1364,6 +1407,15 @@ $('goveeConnect').onclick=()=>{
  else $('goveeConnectionStatus').textContent='Enter your Album Glow pairing code.';
 };
 $('goveeDisconnect').onclick=disconnectGovee;
+$('ceilingLocalConnect').onclick=enableCeilingLocal;
+$('ceilingLocalDisable').hidden=!ceilingLocalKey;
+if(ceilingLocalKey)$('ceilingLocalStatus').textContent='Local Wi-Fi preferred.';
+$('ceilingLocalDisable').onclick=()=>{
+ ceilingLocalKey='';
+ localStorage.removeItem(ceilingLocalStorageKey);
+ $('ceilingLocalDisable').hidden=true;
+ $('ceilingLocalStatus').textContent='Cloud control selected.';
+};
 $('singleLight').onchange=e=>selectLightTarget(e.target.value);
 $('goveeSyncToggle').onclick=()=>{
  if(goveeWhiteHeld())resumeGoveeColors();
