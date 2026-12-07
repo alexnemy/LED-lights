@@ -534,6 +534,25 @@ test('local ceiling control uses its own key and falls back to the cloud when un
   assert.equal(h.context.localStorage.getItem('albumglow_ceiling_local_key'),null);
 });
 
+test('an obsolete local color cannot fall back to the cloud after unsyncing', async t=>{
+  const h=harness(t,{saved:{albumglow_ceiling_local_key:'test-local-key'}});
+  h.context.AbortSignal=AbortSignal;
+  const commands=[];
+  let failLocal;
+  h.context.fetch=async(url,options)=>{
+    if(url.startsWith('http://127.0.0.1'))return new Promise((_,reject)=>{failLocal=reject});
+    if(options.method==='POST')commands.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({name:'Ceiling',brightness:{min:1,max:100},temperature:{min:2700,max:6500}})};
+  };
+  await h.run('connectGovee("cloud-pairing")');
+  h.run('selectLightTarget("govee")');
+  await h.run('applyManualColor("#0000FF")');
+  h.element('goveeSyncToggle').onclick();
+  failLocal(new TypeError('Failed to fetch'));
+  await settle();
+  assert.deepEqual(commands,[{on:true,mode:'white',value:4000,brightness:100}]);
+});
+
 test('manual colors support Apollo, Govee or both and send only changed Govee settings', async t=>{
   const h=harness(t);
   await h.connect();
